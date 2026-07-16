@@ -1,6 +1,10 @@
 # JTOX Bindings
 
-Version: 1.0.0-draft
+Version: 1.0.1-draft
+
+<!-- 1.0.1-draft: `scope.$count` = rendered (post-offset/limit) count, matching
+     06-control-flow 1.0.1-draft. See C28a spec-conformance ledger S3. -->
+
 
 ---
 
@@ -118,7 +122,7 @@ Resolves against variables created by `each` control flow nodes.
 | `scope.$index` | Zero-based iteration index |
 | `scope.$first` | `true` if this is the first item |
 | `scope.$last` | `true` if this is the last item |
-| `scope.$count` | Total number of items in the source |
+| `scope.$count` | Number of items rendered (post-`offset`/`limit`), consistent with `$index`/`$first`/`$last` |
 | `scope.$even` | `true` when `$index` is even |
 | `scope.$odd` | `true` when `$index` is odd |
 

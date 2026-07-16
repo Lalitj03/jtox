@@ -1,6 +1,11 @@
 # JTOX Control Flow
 
-Version: 1.0.0-draft
+Version: 1.0.1-draft
+
+<!-- 1.0.1-draft: `$count` = rendered (post-offset/limit) count, for consistency with
+     `$index`/`$first`/`$last`; `limit <= 0`/unset = no limit (was "render nothing").
+     Aligns the spec with all four renderers. See C28a spec-conformance ledger S3/S4. -->
+
 
 ---
 
@@ -67,7 +72,7 @@ Inside an `each` node, the following variables are available via the `scope` bin
 | `scope.$index` | number | Zero-based iteration index |
 | `scope.$first` | boolean | `true` for the first item |
 | `scope.$last` | boolean | `true` for the last item |
-| `scope.$count` | number | Total number of items in the source |
+| `scope.$count` | number | Number of items rendered (the post-`offset`/`limit` count), consistent with `$index`/`$first`/`$last` |
 | `scope.$even` | boolean | `true` when `$index` is even |
 | `scope.$odd` | boolean | `true` when `$index` is odd |
 
@@ -85,8 +90,11 @@ Inside an `each` node, the following variables are available via the `scope` bin
 ```
 
 `limit` and `offset` are applied before rendering. If `source` has 20 items, `offset: 5`,
-`limit: 10` renders items 5-14. The `$count` scope variable reflects the original source
-length (20), not the limited count.
+`limit: 10` renders 10 items (source positions 5-14). All loop scope variables reflect the
+**rendered** set, not the original source: `$index` runs 0-9, `$first`/`$last` mark the first
+and last rendered rows, and `$count` is 10. This keeps the scope variables mutually consistent
+— `$last` is true exactly when `$index === $count - 1`. To display the pre-slice total, bind to
+the source array's `length`; `$count` is deliberately the rendered count.
 
 ### Empty State
 
@@ -150,7 +158,10 @@ inner value shadows the outer. This is valid but discouraged — use distinct na
 
 1. If `source` is not an array, treat it as an empty array (render `empty` content)
 2. If `source` is `null` or `undefined`, render `empty` content
-3. If `limit` is 0 or negative, render nothing (not even `empty`)
+3. If `limit` is absent, `0`, negative, or non-numeric, no limit is applied (all items after
+   `offset` render). A `0` limit does **not** blank the list — to render nothing, guard the
+   `each` with a `conditional` or omit it. (This avoids a bound `limit` that resolves to `0`
+   or unset silently emptying the page.)
 4. `children` is rendered once per item. All children share the same scope.
 5. The renderer MUST NOT modify the source array
 
