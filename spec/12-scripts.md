@@ -1,6 +1,9 @@
 # JTOX Scripts
 
-Version: 1.1.0-draft
+Version: 1.1.1-draft
+
+<!-- 1.1.1-draft (C28b): §3.3 states the `computed.*` lifecycle explicitly — Server-initial +
+     Client-reactive — matching 03-bindings §6. See C28a spec-conformance ledger S5. -->
 
 ---
 
@@ -178,8 +181,13 @@ available on any other binding scope.
 
 ### 3.3 Reactivity
 
-Computed values are reactive. The renderer tracks which data each computed function reads
-and re-evaluates the function when that data changes.
+Computed values are **Server-initial + Client-reactive** — not client-only. The renderer evaluates
+each computed function once on the **server** to produce the initial HTML (§9.1), then, on the
+client, re-evaluates it **reactively** when its dependencies change. (See [Bindings §6](03-bindings.md)
+for where `computed.*` sits among the binding lifecycles.)
+
+The renderer tracks which data each computed function reads and re-evaluates the function when that
+data changes.
 
 ```
 1. User types "shirt" → handler calls actions.state.set('filterText', 'shirt')

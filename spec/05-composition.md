@@ -1,6 +1,10 @@
 # JTOX Composition
 
-Version: 1.0.0-draft
+Version: 1.1.0-draft
+
+<!-- 1.1.0-draft (C28b): add optional component `key` — stable identity (`$ref` + `key`) for keyed
+     reconciliation of `$ref` components inside lists (§2 "Component Identity"). DRAFT: reference
+     implementation `@appastra/jtox-engine`; promote to stable when a second renderer adopts it (D8). -->
 
 ---
 
@@ -112,6 +116,31 @@ document's `props` binding scope:
   ]
 }
 ```
+
+### Component Identity (`key`) — 1.1.0-draft
+
+A component reference MAY carry an optional `key` for **stable identity** across reactive updates —
+the same idea as [`each.key`](06-control-flow.md#keyed-iteration-key-110-draft):
+
+```json
+{
+  "type": "component",
+  "$ref": "/components/product-card",
+  "key": { "$bind": "scope.product.id" },
+  "props": { "product": { "$bind": "scope.product" } }
+}
+```
+
+A component instance's **identity is `$ref` + `key`**. Across a reactive re-render:
+
+- **Same identity** ⇒ the renderer reuses the existing child instance: its `props` are updated by
+  the parent, its local `state` survives, its effects stay attached, its DOM is reused.
+- **Different identity** (a changed `key`, or a changed `$ref` — a component swap) ⇒ the old
+  instance is disposed (cleanup runs) and a fresh instance is mounted (fresh `state`).
+
+`key` is most useful on a component rendered inside an `each` — each row's component gets a stable
+identity. Absent `key`, identity falls back to `$ref` + position. `key` affects
+identity/reconciliation only (not *what* renders); a non-reactive renderer MAY ignore it.
 
 ### Circular Reference Prevention
 

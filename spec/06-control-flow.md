@@ -1,7 +1,10 @@
 # JTOX Control Flow
 
-Version: 1.0.1-draft
+Version: 1.1.0-draft
 
+<!-- 1.1.0-draft (C28b): add `each.key` — optional per-item identity for keyed reconciliation
+     (§2 "Keyed Iteration"). DRAFT: reference implementation `@appastra/jtox-engine`; promote to
+     stable when a second renderer adopts it (D8). See C28a spec-conformance ledger. -->
 <!-- 1.0.1-draft: `$count` = rendered (post-offset/limit) count, for consistency with
      `$index`/`$first`/`$last`; `limit <= 0`/unset = no limit (was "render nothing").
      Aligns the spec with all four renderers. See C28a spec-conformance ledger S3/S4. -->
@@ -61,6 +64,7 @@ Iterates over an array and renders its children for each item.
 | `limit` | No | number or `$bind` | Maximum items to render |
 | `offset` | No | number or `$bind` | Items to skip from the start |
 | `empty` | No | array of nodes | Content to render when source is empty |
+| `key` | No | `$bind` object | **(1.1.0-draft)** Stable per-item identity for keyed reconciliation — see [Keyed Iteration](#keyed-iteration-key-110-draft) |
 
 ### Scope Variables
 
@@ -119,6 +123,38 @@ the source array's `length`; `$count` is deliberately the rendered count.
 ```
 
 The `empty` content renders when `source` resolves to an empty array, `null`, or `undefined`.
+
+### Keyed Iteration (`key`) — 1.1.0-draft
+
+By default a renderer that updates a rendered list re-associates rows **by position** (index
+keying). For a *reactive* renderer this means a reorder or insert/remove can rebuild rows and lose
+their identity — a row's local state, input focus, media playback, or a nested component's state.
+
+An optional `key` gives each item a **stable identity** so a reactive renderer can move, patch, or
+reuse the *same* rendered nodes across updates instead of rebuilding them:
+
+```json
+{
+  "type": "each",
+  "source": { "$bind": "computed.sortedProducts" },
+  "as": "product",
+  "key": { "$bind": "scope.product.id" },
+  "children": [
+    { "type": "component", "$ref": "/components/product-card", "props": { "product": { "$bind": "scope.product" } } }
+  ]
+}
+```
+
+- `key` is a `$bind` resolved **per item** against that item's row scope (e.g. `scope.product.id`).
+  It SHOULD resolve to a value that is **unique and stable** within the list.
+- **Absent `key` ⇒ index keying** (the documented fallback): rows are keyed by position — correct,
+  but a reorder re-associates by position rather than preserving identity.
+- **Duplicate or missing keys:** a renderer SHOULD warn (development mode) and fall back to index
+  keying for the affected list.
+- `key` affects **identity / reconciliation only** — it does not change *what* renders. A
+  non-reactive (one-shot / SSR) renderer MAY ignore it.
+
+This is the list half of the reactive invariant in the [Renderer Contract §2a](09-renderer-contract.md).
 
 ### Nested Iteration
 

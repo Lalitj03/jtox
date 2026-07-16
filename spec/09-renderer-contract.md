@@ -1,6 +1,9 @@
 # JTOX Renderer Contract
 
-Version: 1.0.0-draft
+Version: 1.1.0-draft
+
+<!-- 1.1.0-draft (C28b): add §2a "Reactive Rendering Invariant" (post-batched-update DOM equivalence,
+     minimal mutation, keyed identity, batching). See R28A §8.3 + C28a spec-conformance ledger. -->
 
 ---
 
@@ -68,6 +71,36 @@ A conforming renderer MAY:
 
 ---
 
+## 2a. Reactive Rendering Invariant (1.1.0-draft)
+
+A renderer that **updates already-rendered output** in response to changing inputs (a *reactive*
+renderer — e.g. client hydration or a live editor preview) MUST satisfy:
+
+> **After a batched input change, the rendered output equals a fresh render of the new inputs —
+> mutating only the affected parts, and preserving the identity of keyed items.**
+
+Concretely:
+
+1. **Correctness.** The post-update output is indistinguishable from rendering the template from
+   scratch with the new `state` / `store` / `props` / `computed` values.
+2. **Minimal mutation.** Only parts whose resolved value actually changed are updated; unaffected
+   parts are left untouched.
+3. **Keyed identity.** Across an `each` reorder/insert/remove, rows with the same
+   [`key`](06-control-flow.md#keyed-iteration-key-110-draft) reuse the *same* rendered nodes (moved,
+   not rebuilt) — preserving per-row state, input focus, media playback, and nested-component state.
+   Component instances with the same [identity](05-composition.md#component-identity-key-110-draft)
+   (`$ref` + `key`) are reused; a different identity remounts.
+4. **Batching.** Multiple input changes in one event coalesce into a single update pass — no
+   intermediate flash-of-inconsistent-state.
+
+A **non-reactive** renderer (one-shot SSR / static compilation) produces output once and is exempt
+from (2)–(4), but MUST still produce output equal to (1) for the given inputs.
+
+This invariant is what makes `key` meaningful: a renderer that rebuilds subtrees on every change is
+*correct* per (1) but violates (2)/(3).
+
+---
+
 ## 3. Rendering Pipeline
 
 Every renderer follows this conceptual pipeline (implementation may vary):
@@ -110,7 +143,6 @@ function with the context object (`props`, `state`, `actions`, `refs`, `context`
 - `state.*` → local UI state from ancestor state declarations
 - `self.*` → element runtime value (change/blur triggers only)
 - `computed.*` → script-derived reactive values
-- `self.*` → element runtime value (change/blur triggers only)
 
 Apply `default` if the path resolves to null. Apply `transform` if specified — if
 `transform` is an array, execute each transform left to right, piping the output of

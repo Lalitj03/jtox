@@ -1,7 +1,9 @@
 # JTOX Bindings
 
-Version: 1.0.1-draft
+Version: 1.0.2-draft
 
+<!-- 1.0.2-draft (C28b): `computed.*` lifecycle corrected — it is Server-initial + Client-reactive,
+     NOT client-only (§6). Reconciles with 12-scripts §9.1. See C28a spec-conformance ledger S5. -->
 <!-- 1.0.1-draft: `scope.$count` = rendered (post-offset/limit) count, matching
      06-control-flow 1.0.1-draft. See C28a spec-conformance ledger S3. -->
 
@@ -385,7 +387,14 @@ altered.
 |---|---|---|
 | **Static** | At publish/build time | `settings.*`, `theme.*` — values known when the page is published |
 | **Dynamic** | At request/render time | `props.*`, `scope.*`, `context.*` — values depend on runtime data |
-| **Client** | On the client after hydration | `state.*`, `self.*`, `computed.*` — values depend on user interaction or script logic |
+| **Client** | On the client after hydration | `state.*`, `self.*` — values depend on user interaction |
+| **Server-initial + Client-reactive** | Initial value computed server-side (SSR), then recomputed reactively on the client | `computed.*` — script-derived; see [Scripts §3.3 / §9.1](12-scripts.md) |
+
+**`computed.*` is dual-phase, not client-only.** The renderer runs the script's `computed` functions
+on the **server** to produce the initial HTML (exactly as a `state.*`-seeded render does), then
+re-evaluates them **reactively on the client** when their dependencies change ([Scripts §9.1](12-scripts.md)
+server-initial eval; [§3.3](12-scripts.md) client reactivity). An earlier draft mischaracterized
+`computed.*` as client-only; this is corrected here (C28b / R28A §8).
 
 This distinction matters for compilation strategies. A compiler can resolve all static
 bindings at publish time and bake them into the output. Dynamic bindings remain as
