@@ -1,7 +1,9 @@
 # JTOX Bindings
 
-Version: 1.0.2-draft
+Version: 1.0.3-draft
 
+<!-- 1.0.3-draft (C29): added the `actions.*` scope — action handle lifecycle
+     (.status/.result/.error), platform-written. See §3 Actions Scope + Actions & State §4.5. -->
 <!-- 1.0.2-draft (C28b): `computed.*` lifecycle corrected — it is Server-initial + Client-reactive,
      NOT client-only (§6). Reconciles with 12-scripts §9.1. See C28a spec-conformance ledger S5. -->
 <!-- 1.0.1-draft: `scope.$count` = rendered (post-offset/limit) count, matching
@@ -73,6 +75,7 @@ for the value.
 | State | `state.*` | Local UI state declared on ancestor nodes | Descendants of state-declaring nodes |
 | Self | `self.*` | Element's runtime value | Action payloads with `change`/`blur` triggers |
 | Computed | `computed.*` | Script-derived reactive values (see [Scripts](12-scripts.md)) | Templates with scripts |
+| Actions | `actions.*` | Action handle lifecycle (`.status`/`.result`/`.error`) — platform-written | Templates declaring an `actions` block |
 
 ### Settings Scope
 
@@ -171,6 +174,26 @@ for the full state system, including declaration, scoping rules, and state actio
 
 State bindings are dynamic — they update when state actions modify the value. The renderer
 is responsible for re-rendering affected nodes when state changes.
+
+### Actions Scope
+
+Resolves against the lifecycle of an **action handle** declared in an `actions` block on a
+program root — the platform-written twin of `state`. See [Actions & State §4.5](11-actions.md).
+
+```json
+{ "$bind": "actions.save.status" }
+{ "$bind": "actions.save.error.message" }
+```
+
+| Path | Description |
+|---|---|
+| `actions.{name}.status` | `idle` → `pending` → `success` \| `error` |
+| `actions.{name}.result` | The operation's result on success |
+| `actions.{name}.error` | `{ message, code? }` on failure, else `null` |
+
+`actions.*` bindings are dynamic and **platform-written** — the platform sets a handle's
+status/result/error through the action lifecycle; the theme only reads them (and renders the
+pending/success/error UI itself). The renderer re-renders affected nodes when a handle changes.
 
 ### Self Scope
 

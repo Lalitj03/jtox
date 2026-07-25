@@ -1,6 +1,12 @@
 # JTOX Actions & State
 
-Version: 1.0.0-draft
+Version: 1.1.0-draft
+
+<!-- 1.1.0-draft (C29): added §4.5 Action Handles & Lifecycle — the node-level `actions` declaration
+     block (twin of `state`), the `actions.*` read scope (.status/.result/.error), the async action
+     lifecycle (idle→pending→success|error), and the `attributes.action` resolution precedence.
+     Corrected §5's flow note: the platform exposes the outcome as STATE (an action handle); the
+     THEME renders feedback — the platform never injects UI. See R28B §11 / COSMOS-C29. -->
 
 ---
 
@@ -427,6 +433,106 @@ not for complex data management. Complex state belongs in the platform's data la
 
 ---
 
+## 4.5 Action Handles & Lifecycle
+
+Where `state` (§4) is local UI state the *theme* writes, an **action handle** is a declared handle
+whose lifecycle the *platform* writes. It is the twin of the `state` block — declared on a program
+root, read through a binding scope, seeded per instance — but platform-mutable, not theme-mutable.
+Handles are how a theme *observes* an asynchronous platform action (add-to-cart, sign-in, save) so
+it can render pending / success / error feedback itself.
+
+> **Principle.** The platform provides *state*, never UI. It writes only `status`/`result`/`error`.
+> The theme decides what each state looks like. There are no platform-injected spinners or toasts.
+
+### Declaring handles
+
+A root node (`section`/`overlay`/`page`/`component`) declares handles in an `actions` block:
+
+```json
+{
+  "type": "section",
+  "actions": {
+    "save": { "op": "account.updateProfile" }
+  },
+  "children": [ ... ]
+}
+```
+
+| Property | Required | Type | Description |
+|---|---|---|---|
+| `op` | Yes | string \| `$bind` | The platform verb this handle invokes (§3.5). A literal (`"cart.update"`), or a `$bind` for a reusable component that receives its verb as a prop (e.g. `{ "$bind": "props.onRemove" }`), resolved per instance. |
+
+Like `state`, an `actions` block is declared at the program root; each section and each component
+instance gets its **own** handles (fresh per instance — a component rendered once per `each` row
+has independent handles).
+
+### Firing a handle
+
+A control fires a handle by naming it in `attributes.action`:
+
+```json
+{ "type": "button", "attributes": { "action": "save", "payload": { "...": "..." } } }
+```
+
+`attributes.action` resolves in this precedence:
+
+1. **A declared handle name** → an observable async action: the renderer sets the handle to
+   `pending`, invokes the handle's `op` with the resolved `payload`, then writes `success`/`error`.
+2. **A `state.*` action** (§3.2) → local state mutation.
+3. **Any other verb** (`cart.add`, `ui.open`, `navigate`, `handler.*`, …) → fired as today
+   (fire-and-forget; no observable lifecycle).
+
+A raw verb stays a one-liner; declare a handle only when you want to render its status.
+
+### Reading a handle — the `actions.*` scope
+
+| Path | Type | Description |
+|---|---|---|
+| `actions.<name>.status` | string | `idle` → `pending` → `success` \| `error`. Re-invoking resets to `pending` (clearing prior `result`/`error`). |
+| `actions.<name>.result` | any | The operation's result on success (its result contract). |
+| `actions.<name>.error` | object \| null | `{ message, code? }` on failure; `null` otherwise. |
+
+```json
+{
+  "type": "conditional",
+  "test": { "$bind": "actions.save.status" }, "operator": "eq", "value": "pending",
+  "children": [{ "type": "text", "content": { "$bind": "i18n.common.saving" } }]
+}
+```
+
+```json
+{
+  "type": "conditional",
+  "test": { "$bind": "actions.save.status" }, "operator": "eq", "value": "error",
+  "children": [{ "type": "text", "content": { "$bind": "actions.save.error.message" } }]
+}
+```
+
+### Lifecycle
+
+```
+idle ──fire──▶ pending ──▶ success   (result set; affected resource refetched by the platform)
+                     └───▶ error      (error set; the theme renders the message)
+re-fire from success/error ──▶ pending (result/error cleared)
+```
+
+The platform owns the transitions and any resource refresh; the theme owns every rendered
+affordance. SSR seeds every handle to `idle`; handles activate on client hydration (§9).
+
+### State vs. handle — at a glance
+
+| | `state` (§4) | `actions` (§4.5) |
+|---|---|---|
+| Declared on | a node | a program root |
+| Written by | the theme (via `state.*`) | the **platform** (the action lifecycle) |
+| Read via | `state.*` | `actions.*` (`.status`/`.result`/`.error`) |
+| Purpose | local UI toggles/counters | observe an async platform action |
+
+Platform verbs and their payload/result contracts are renderer-defined (§3.5); an AppAstra
+renderer publishes them in an operation registry (see the AppAstra THEME_SPEC).
+
+---
+
 ## 5. Complete Example: Quantity Selector with Add to Cart
 
 This example combines state, state actions, and a platform-specific action:
@@ -492,8 +598,10 @@ This example combines state, state actions, and a platform-specific action:
    → Text node re-renders showing "2"
 3. User clicks "+" again → state.quantity becomes 3
 4. User clicks "Add to Cart" → cart.add { productId: "abc", quantity: 3 }
-   → Renderer calls platform cart API
-   → Platform handles the rest (API call, cart update, UI feedback)
+   → Renderer invokes the platform operation for this verb
+   → The platform performs it and exposes the outcome as STATE — an action handle's
+     status/result/error (§4.5). The THEME renders any pending/success/error UI;
+     the platform never injects UI of its own.
 ```
 
 ---

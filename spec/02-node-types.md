@@ -1,6 +1,9 @@
 # JTOX Node Types
 
-Version: 1.1.0-draft
+Version: 1.2.0-draft
+
+<!-- 1.2.0-draft (C29): §9 documents the root-level `actions` declaration block (platform-written
+     action handles) alongside the theme-written `state` block. See Actions & State §4.5. -->
 
 ---
 
@@ -1091,6 +1094,29 @@ Any element node can declare local state via the `state` property:
 State variables are available via the `state` binding scope (`{ "$bind": "state.quantity" }`)
 and are modified by `state.*` actions. State is scoped to the declaring node and its
 descendants. See [Actions & State](11-actions.md) for details.
+
+### Action Handles (platform-written)
+
+Where `state` is local UI state the *theme* writes, a program root (`section`, `component`,
+`overlay`, `page`) MAY declare **action handles** whose lifecycle the *platform* writes — the
+twin of the `state` block:
+
+```json
+{
+  "type": "section",
+  "actions": {
+    "save": { "op": "account.updateProfile" }
+  },
+  "children": [...]
+}
+```
+
+A control fires a handle by naming it in `attributes.action` (`"action": "save"`); the theme
+reads the handle's lifecycle through the `actions` binding scope
+(`{ "$bind": "actions.save.status" }` → `idle`/`pending`/`success`/`error`, plus `.result` and
+`.error`). The platform writes only this state; the theme renders any pending/success/error UI.
+Handles are declared on a root and seeded per instance (each component instance gets its own).
+See [Actions & State §4.5](11-actions.md).
 
 Renderers MAY define additional action namespaces for their platform (e.g., `cart.*` for
 e-commerce). Unknown actions MUST be handled gracefully — the element renders but the
