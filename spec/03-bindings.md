@@ -1,7 +1,11 @@
 # JTOX Bindings
 
-Version: 1.0.3-draft
+Version: 1.0.4-draft
 
+<!-- 1.0.4-draft (C30): added the `query.*` scope — the visitor's live query selections
+     (filters/sort/page/search) for a browsable datasource, URL-backed and platform-written.
+     See §3 Query Scope + §6 (server-resolved + client re-resolved) + Actions & State §3.4 +
+     Settings §3 `browsable`. Implements R28C §13 QD1/QD7. -->
 <!-- 1.0.3-draft (C29): added the `actions.*` scope — action handle lifecycle
      (.status/.result/.error), platform-written. See §3 Actions Scope + Actions & State §4.5. -->
 <!-- 1.0.2-draft (C28b): `computed.*` lifecycle corrected — it is Server-initial + Client-reactive,
@@ -76,6 +80,7 @@ for the value.
 | Self | `self.*` | Element's runtime value | Action payloads with `change`/`blur` triggers |
 | Computed | `computed.*` | Script-derived reactive values (see [Scripts](12-scripts.md)) | Templates with scripts |
 | Actions | `actions.*` | Action handle lifecycle (`.status`/`.result`/`.error`) — platform-written | Templates declaring an `actions` block |
+| Query | `query.*` | The visitor's live query selections (filters/sort/page/search) for a browsable datasource — URL-backed, platform-written | All templates |
 
 ### Settings Scope
 
@@ -194,6 +199,31 @@ program root — the platform-written twin of `state`. See [Actions & State §4.
 `actions.*` bindings are dynamic and **platform-written** — the platform sets a handle's
 status/result/error through the action lifecycle; the theme only reads them (and renders the
 pending/success/error UI itself). The renderer re-renders affected nodes when a handle changes.
+
+### Query Scope
+
+Resolves against the visitor's **current query selections** for a `browsable` datasource
+(see [Settings §3 "browsable"](07-settings.md)) — the active filters, sort, page, and search
+term. Unlike `state.*` (per-node, theme-written, in-memory) `query.*` is **page-global** and
+**URL-backed**: its value is derived from the request URL, and it is the same for every
+template on the page.
+
+```json
+{ "$bind": "query.sort" }
+{ "$bind": "query.page" }
+{ "$bind": "query.tags" }
+```
+
+| Variable | Description |
+|---|---|
+| `query.{key}` | The current value of a query selection (a declared facet key, `sort`, `page`, or `q`) |
+
+`query.*` bindings are dynamic and **platform-written** — the theme never assigns to `query.*`
+directly. A visitor changes a query selection through the `query.*` action namespace (`query.set`,
+`query.toggle`, `query.setPage`, `query.clear` — see [Actions & State §3.4](11-actions.md)), which
+the platform resolves into a URL change and a re-resolved result set. See §6 for how `query.*`
+is resolved (server-initial, then client re-resolved) and [Settings §3](07-settings.md) for how a
+datasource declares which facets/sorts it exposes to this scope.
 
 ### Self Scope
 
@@ -411,13 +441,21 @@ altered.
 | **Static** | At publish/build time | `settings.*`, `theme.*` — values known when the page is published |
 | **Dynamic** | At request/render time | `props.*`, `scope.*`, `context.*` — values depend on runtime data |
 | **Client** | On the client after hydration | `state.*`, `self.*` — values depend on user interaction |
-| **Server-initial + Client-reactive** | Initial value computed server-side (SSR), then recomputed reactively on the client | `computed.*` — script-derived; see [Scripts §3.3 / §9.1](12-scripts.md) |
+| **Server-initial + Client-reactive** | Initial value computed server-side (SSR), then recomputed reactively on the client | `computed.*` — script-derived; see [Scripts §3.3 / §9.1](12-scripts.md). `query.*` — resolved from the request URL at request time, then re-resolved (a fresh platform query, not a local recompute) whenever a `query.*` action changes the URL |
 
 **`computed.*` is dual-phase, not client-only.** The renderer runs the script's `computed` functions
 on the **server** to produce the initial HTML (exactly as a `state.*`-seeded render does), then
 re-evaluates them **reactively on the client** when their dependencies change ([Scripts §9.1](12-scripts.md)
 server-initial eval; [§3.3](12-scripts.md) client reactivity). An earlier draft mischaracterized
 `computed.*` as client-only; this is corrected here (C28b / R28A §8).
+
+**`query.*` shares the "server-initial + client-reactive" row with `computed.*`, but the
+*mechanism* differs.** `computed.*` re-evaluates a theme script function in place — no new data
+crosses the wire. A `query.*` change triggers the platform to **re-resolve the affected datasource**
+against the backend (a request, not a recompute) and re-render every node bound to `query.*` or to
+that datasource's results. This is why `query.*` is platform-written, not theme-written: the theme
+never computes a re-sorted/re-filtered list itself; it declares the dependency (via `$bind` in the
+query grammar, see [Settings §3](07-settings.md)) and the platform performs it.
 
 This distinction matters for compilation strategies. A compiler can resolve all static
 bindings at publish time and bake them into the output. Dynamic bindings remain as

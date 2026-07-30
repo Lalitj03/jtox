@@ -1,6 +1,12 @@
 # JTOX Settings
 
-Version: 1.1.0-draft
+Version: 1.2.0-draft
+
+<!-- 1.2.0-draft (C30): added `browsable` to the `datasource` setting type (§3) — declares which
+     contract-declared facets/sorts a list-returning datasource exposes to the visitor's `query.*`
+     scope, and that it paginates. Permitted `$bind` in the query grammar's filter `value`, `sort`,
+     and `limit`/page fields (previously literal-only), so a query can depend on a visitor-mutated
+     `query.*` value. Implements R28C §13 QD1/QD4/QD5/QD7 (decisions D-C/D-D). -->
 
 ---
 
@@ -316,6 +322,7 @@ setting is the bridge between JTOX templates and live platform data.
 |---|---|---|---|
 | `sourceType` | Yes | string | `"collection"`, `"single"`, `"query"`, `"menu"` |
 | `entityTypes` | No | array | Allowed entity types: `"product"`, `"content"`, `"custom"`. Not applicable for `sourceType: "menu"`. |
+| `browsable` | No | object | Declares that this datasource's result set can be filtered/sorted/paginated/searched by the visitor. Applies only to list-returning sources (`"collection"`, `"query"`) — not `"single"` or `"menu"`. See "Browsable Datasources" below. |
 
 #### How Data Flows: Setting → Editor → Renderer → Template
 
@@ -413,6 +420,97 @@ For `sourceType: "query"`, the business owner builds a dynamic query through the
 
 The renderer evaluates the query against the platform's data layer and injects results
 into `props.featured_products`.
+
+#### Query Values May Depend on the Visitor (`$bind`)
+
+An owner-configured filter/sort/limit `value` above is a **literal** — fixed until the owner
+changes it in the editor. A `value` (and `sort.field`, `sort.direction`, `limit`) MAY instead
+be a `$bind`, typically to the [`query.*` scope](03-bindings.md) — this is what lets a query
+**depend on the visitor**, re-resolving as they filter/sort/paginate/search, rather than
+staying fixed at whatever the owner configured:
+
+```jsonc
+{
+  "featured_products": {
+    "type": "datasource",
+    "intent": "data",
+    "label": "Featured Products",
+    "value": {
+      "entityType": "product",
+      "filters": [
+        // Owner-fixed: always "featured", regardless of visitor interaction.
+        { "field": "tag", "operator": "contains", "value": "featured" },
+        // Visitor-bound: the "in stock" facet is on/off per the visitor's own selection.
+        { "field": "availability", "operator": "eq", "value": { "$bind": "query.availability" } }
+      ],
+      "sort": {
+        "field": { "$bind": "query.sort" },      // visitor-chosen sort field
+        "direction": { "$bind": "query.direction" }
+      },
+      "limit": 12,
+      "offset": { "$bind": "query.page" }        // visitor-chosen page (platform resolves to an offset)
+    },
+    "sourceType": "query",
+    "entityTypes": ["product"]
+  }
+}
+```
+
+A `$bind`ed value stays declarative — it is still `{"$bind": "..."}`, not author logic — and it
+is only meaningful when the datasource is also `browsable` (below), since `browsable` is what
+declares the closed set of facets/sorts a `query.*` value is allowed to reference (a `$bind`
+to an undeclared facet is bounded to a no-op, per the JTOX bounded-queries rule). `operator`
+remains a platform-defined, closed enum (its exact members are renderer-documented; JTOX does
+not fix the set, but a renderer MUST reject an operator it does not recognize rather than pass
+it through).
+
+#### Browsable Datasources
+
+A list-returning datasource (`sourceType: "collection"` or `"query"`) MAY declare `browsable`
+to let the **visitor** filter/sort/paginate/search its result set, on top of whatever the owner
+configured:
+
+```jsonc
+{
+  "products": {
+    "type": "datasource",
+    "intent": "data",
+    "label": "Products",
+    "value": { "collectionId": "uuid-of-summer-sale", "collectionName": "Summer Sale", "entityType": "product" },
+    "sourceType": "collection",
+    "entityTypes": ["product"],
+    "browsable": {
+      "facets": ["category", "price", "availability", "tags", "on_sale"],
+      "sorts": ["newest", "price_asc", "price_desc", "relevance"],
+      "search": true,
+      "pageSize": 24
+    }
+  }
+}
+```
+
+| Property | Required | Type | Description |
+|---|---|---|---|
+| `facets` | No | array of string | Which of the underlying resource contract's **declared filterable facets** this datasource exposes to the visitor. Each entry MUST name a facet the contract declares (including a *derived* facet, e.g. `on_sale`) — a name the contract does not declare is invalid. Omitted or `[]` → no visitor filtering. |
+| `sorts` | No | array of string | Which of the contract's declared sortable fields (or platform-defined sort keys like `relevance`, valid only alongside `search: true`) this datasource exposes. Omitted or `[]` → no visitor sorting. |
+| `search` | No | boolean | Whether a full-text search term (bound to `query.q`) applies to this datasource. Default `false`. |
+| `pageSize` | No | number | Items per page when the visitor paginates. Platform-default applies if omitted. |
+
+**Who decides *which* declared facets/sorts are exposed:** the contract (see the platform's
+data-contract documentation) declares the full set that is *technically* filterable/sortable
+on a resource; `browsable.facets`/`.sorts` is the **subset the business owner has chosen to
+expose** for this specific datasource instance, configured through the editor. A theme author
+sets a sensible default (or none) in `settings.json`; the business owner may narrow or widen it
+within the contract's declared set — never beyond it.
+
+**How a browsable datasource is queried:** the platform resolves `browsable` + the visitor's
+current `query.*` selections into a bounded query against the resource, re-resolving whenever
+`query.*` changes (via the `query.*` actions — see [Actions & State §3.4](11-actions.md)). The
+mechanism is the same `$bind`-in-query-grammar shown above; `browsable` is what makes exposing
+that mechanism to the visitor an explicit, contract-bounded opt-in rather than an implicit one.
+
+**Not applicable** to `sourceType: "single"` (one entity — nothing to filter/sort/paginate) or
+`"menu"` (a curated, owner-ordered list, not a queryable resource).
 
 #### Menu Source Type
 

@@ -1,7 +1,13 @@
 # JTOX Actions & State
 
-Version: 1.1.0-draft
+Version: 1.2.0-draft
 
+<!-- 1.2.0-draft (C30): added §3.4 Query Actions (query.set/toggle/setPage/clear) — Tier-1 local
+     verbs (no lifecycle) that mutate the visitor's `query.*` selections for a browsable datasource;
+     renumbered the former §3.4/§3.5/§3.6 (Form/Platform-Specific/Script Handlers) to §3.5/§3.6/§3.7.
+     Placed `query.*` in the §4.5 `attributes.action` precedence list (alongside `state.*`) and
+     added the §8 renderer requirements for it. Implements R28C §13 QD7/QD10 — query.* is
+     explicitly a Tier-1 local mutation, NOT an action handle (no lifecycle, unlike §4.5). -->
 <!-- 1.1.0-draft (C29): added §4.5 Action Handles & Lifecycle — the node-level `actions` declaration
      block (twin of `state`), the `actions.*` read scope (.status/.result/.error), the async action
      lifecycle (idle→pending→success|error), and the `attributes.action` resolution precedence.
@@ -263,7 +269,52 @@ manages its visibility.
 or `$bind` objects — they are resolved when the action fires. See
 [Overlays §3.1](13-overlays.md) for details.
 
-### 3.4 Form Actions
+### 3.4 Query Actions
+
+Query actions mutate the visitor's live query selections for a `browsable` datasource (see
+[Settings §3 "browsable"](07-settings.md)) — the same filters/sort/page/search values read
+through the `query.*` binding scope (see [Bindings §3 "Query Scope"](03-bindings.md)). They
+are **Tier-1 local** actions: no lifecycle, no action handle (contrast §4.5 below, which is
+for asynchronous *operations* like `cart.add`). Changing a filter is not an operation — it is
+a page-global, platform-resolved state change, the twin of `state.*` but URL-backed instead
+of node-scoped.
+
+| Action | Payload | Description |
+|---|---|---|
+| `query.set` | `{ key, value }` | Set a query selection to a specific value (a single-select facet, a sort field, or a search term) |
+| `query.toggle` | `{ key, value }` | Toggle a value within a multi-select query selection (e.g. a tag facet where more than one value may be active) |
+| `query.setPage` | `{ page }` | Navigate to a specific page of the current query's results |
+| `query.clear` | `{ key? }` | Clear one query selection (`key` given) or all of them (`key` omitted) |
+
+```json
+{
+  "type": "button",
+  "attributes": {
+    "action": "query.toggle",
+    "payload": { "key": "tags", "value": { "$bind": "scope.tag.value" } }
+  },
+  "children": [{ "type": "text", "content": { "$bind": "scope.tag.label" } }]
+}
+```
+
+Rules:
+- `key` MUST reference a facet, sort field, or search key the datasource declares via
+  `browsable` (see [Settings §3](07-settings.md)) — a `query.*` action on an undeclared key
+  is a no-op (bounded queries; see the JTOX conceptual-boundary protocol)
+- `value` MUST be one of the facet's declared allowed values (an enum member, or within a
+  declared range) — the renderer MUST NOT forward an out-of-range or undeclared value
+- `page` in `query.setPage` MUST be clamped to `1..total_pages` (not wrapped)
+- `query.toggle` is valid only on a facet declared multi-select; on a single-select facet,
+  use `query.set`
+- The renderer resolves a `query.*` action into a URL change (so the query state is
+  shareable/bookmarkable and survives a reload) and triggers a **platform re-resolution** of
+  the affected datasource — never a client-side recompute. The theme never manipulates the
+  URL directly.
+- `query.*` actions are page-global: firing one on a control in one template can change what
+  every template reading `query.*` (or the datasource it drives) renders — unlike `state.*`,
+  which is scoped to the declaring node and its descendants
+
+### 3.5 Form Actions
 
 | Action | Payload | Description |
 |---|---|---|
@@ -283,7 +334,7 @@ or `$bind` objects — they are resolved when the action fires. See
 
 If `formId` is omitted, the action targets the nearest ancestor `form` node.
 
-### 3.5 Platform-Specific Actions
+### 3.6 Platform-Specific Actions
 
 Platforms define their own action namespaces for domain-specific behavior. These are
 NOT part of the JTOX spec — they are renderer extensions.
@@ -319,7 +370,7 @@ does nothing. Renderers SHOULD log a warning for unknown actions in development 
 Renderers SHOULD document their supported platform-specific actions in their renderer
 metadata (see 09-renderer-contract.md, Section 6).
 
-### 3.6 Script Handlers
+### 3.7 Script Handlers
 
 Templates with scripts can define custom handler functions. These are invoked via the
 `handler` action namespace:
@@ -460,7 +511,7 @@ A root node (`section`/`overlay`/`page`/`component`) declares handles in an `act
 
 | Property | Required | Type | Description |
 |---|---|---|---|
-| `op` | Yes | string \| `$bind` | The platform verb this handle invokes (§3.5). A literal (`"cart.update"`), or a `$bind` for a reusable component that receives its verb as a prop (e.g. `{ "$bind": "props.onRemove" }`), resolved per instance. |
+| `op` | Yes | string \| `$bind` | The platform verb this handle invokes (§3.6). A literal (`"cart.update"`), or a `$bind` for a reusable component that receives its verb as a prop (e.g. `{ "$bind": "props.onRemove" }`), resolved per instance. |
 
 Like `state`, an `actions` block is declared at the program root; each section and each component
 instance gets its **own** handles (fresh per instance — a component rendered once per `each` row
@@ -478,7 +529,8 @@ A control fires a handle by naming it in `attributes.action`:
 
 1. **A declared handle name** → an observable async action: the renderer sets the handle to
    `pending`, invokes the handle's `op` with the resolved `payload`, then writes `success`/`error`.
-2. **A `state.*` action** (§3.2) → local state mutation.
+2. **A `state.*` action** (§3.2) or a **`query.*` action** (§3.4) → local/page-global mutation,
+   no lifecycle.
 3. **Any other verb** (`cart.add`, `ui.open`, `navigate`, `handler.*`, …) → fired as today
    (fire-and-forget; no observable lifecycle).
 
@@ -519,16 +571,23 @@ re-fire from success/error ──▶ pending (result/error cleared)
 The platform owns the transitions and any resource refresh; the theme owns every rendered
 affordance. SSR seeds every handle to `idle`; handles activate on client hydration (§9).
 
-### State vs. handle — at a glance
+### State vs. query vs. handle — at a glance
 
-| | `state` (§4) | `actions` (§4.5) |
-|---|---|---|
-| Declared on | a node | a program root |
-| Written by | the theme (via `state.*`) | the **platform** (the action lifecycle) |
-| Read via | `state.*` | `actions.*` (`.status`/`.result`/`.error`) |
-| Purpose | local UI toggles/counters | observe an async platform action |
+| | `state` (§4) | `query` (§3.4) | `actions` (§4.5) |
+|---|---|---|---|
+| Declared on | a node | nothing — declared on the **datasource setting** via `browsable` (see [Settings §3](07-settings.md)) | a program root |
+| Written by | the theme (via `state.*`) | the visitor, via `query.*` actions; resolved by the **platform** into a URL | the **platform** (the action lifecycle) |
+| Read via | `state.*` | `query.*` | `actions.*` (`.status`/`.result`/`.error`) |
+| Scope | the declaring node + descendants | page-global (URL-backed) | the declaring instance |
+| Has a lifecycle? | No | **No** — Tier-1, same as `state.*` | **Yes** — `idle→pending→success\|error` |
+| Purpose | local UI toggles/counters | filter/sort/paginate/search a browsable datasource | observe an async platform operation |
 
-Platform verbs and their payload/result contracts are renderer-defined (§3.5); an AppAstra
+Both `state` and `query` are **Tier-1 local** (no lifecycle, no handle) — they differ only in
+scope and who ultimately resolves the value (the renderer, in-memory, for `state`; the platform,
+via the URL and a re-fetch, for `query`). Only `actions` (Tier-2, asynchronous *operations*)
+carries a lifecycle.
+
+Platform verbs and their payload/result contracts are renderer-defined (§3.6); an AppAstra
 renderer publishes them in an operation registry (see the AppAstra THEME_SPEC).
 
 ---
@@ -734,6 +793,13 @@ the `each` loop — each iteration creates a new state scope.
 7. Support the `trigger` property on action attributes
 8. Default to `"click"` trigger when `trigger` is omitted
 9. Resolve `self.value` bindings for `"change"` and `"blur"` triggers on form elements
+10. Handle `query.set`, `query.toggle`, `query.setPage`, `query.clear` actions (§3.4) by
+    resolving them into a URL change and a platform re-resolution of the affected `browsable`
+    datasource — reject a `key`/`value` not declared by that datasource's exposed facets/sorts
+11. Resolve `query.*` bindings against the current request's/page's query state (server-initial;
+    re-resolved on the client after a `query.*` action, without a full page reload)
+12. Re-render every node bound to `query.*` — and the datasource(s) it drives — when the query
+    state changes
 
 ### SHOULD
 
@@ -743,6 +809,8 @@ the `each` loop — each iteration creates a new state scope.
 4. Document supported platform-specific action namespaces in renderer metadata
 5. Support all standard triggers: `click`, `change`, `submit`, `mount`, `hover`, `blur`
 6. Provide graceful fallback for `hover` on touch devices
+7. Clamp `query.setPage`'s `page` to `1..total_pages` rather than rejecting an out-of-range value outright
+8. Represent `query.*` state in the URL such that a shared/bookmarked link reproduces the same result set on reload
 
 ### MAY
 

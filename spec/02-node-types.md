@@ -4,6 +4,10 @@ Version: 1.2.0-draft
 
 <!-- 1.2.0-draft (C29): §9 documents the root-level `actions` declaration block (platform-written
      action handles) alongside the theme-written `state` block. See Actions & State §4.5. -->
+<!-- (C30, no version bump): §9 gained a short "Query State" clarification — verified that
+     `query.*` (R28C §13) needs NO node-level declaration block (it is page-global + URL-sourced,
+     unlike `state`/`actions`); added a cross-reference only, no new capability. See COSMOS-PLAN-C30
+     Phase 1 task 8 / decision D-B. -->
 
 ---
 
@@ -1121,3 +1125,13 @@ See [Actions & State §4.5](11-actions.md).
 Renderers MAY define additional action namespaces for their platform (e.g., `cart.*` for
 e-commerce). Unknown actions MUST be handled gracefully — the element renders but the
 action does nothing.
+
+### Query State (page-global, no node declaration)
+
+Unlike `state` and `actions` above, the visitor's live query selections (filters, sort, page,
+search — the `query.*` binding scope) are **not declared on any node**. They are page-global
+and URL-sourced: a `browsable` **datasource setting** (see [Settings §3](07-settings.md))
+declares which facets/sorts a query may touch, and the query state itself lives in the request
+URL, not in a node's `state`/`actions` block. A control mutates it via the `query.*` action
+namespace (`query.set`/`toggle`/`setPage`/`clear`). See [Actions & State §3.4](11-actions.md)
+for the verbs and [Bindings §3 "Query Scope"](03-bindings.md) for reading it.
