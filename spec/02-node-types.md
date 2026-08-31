@@ -512,7 +512,7 @@ A dropdown selection.
   "type": "select",
   "attributes": {
     "options": [
-      { "label": "Small", "value": "s" },
+      { "label": "Small", "value": "s", "selected": true },
       { "label": "Medium", "value": "m" },
       { "label": "Large", "value": "l" }
     ]
@@ -520,7 +520,36 @@ A dropdown selection.
 }
 ```
 
-**Web mapping:** `<select>` with `<option>` children.
+| Property | Values | Default |
+|---|---|---|
+| `attributes.options` | array of `{ label, value, selected? }` — or a `$bind` to such an array | required |
+| `attributes.value` | **not meaningful on a `select`** — see below | — |
+
+##### The current choice
+
+**A `select`'s current choice is carried by its options, and by nothing else.** An option is the
+selected one when its own `selected` is true; a platform-supplied option set may express the same thing
+as `is_active` (as `props.{key}_sorts` does — see [Settings §3](07-settings.md)), and a renderer MUST
+treat either as the selection.
+
+**`attributes.value` is NOT meaningful on a `select`, and a conformant renderer MUST ignore it** — on
+every rendering path, server and client alike. This follows from HTML rather than being an arbitrary
+restriction: there is no `value` attribute on `<select>`. The current choice is expressed as
+`<option selected>`, so a renderer has nowhere to put a select-level `value` and no reason to want one.
+
+This rule exists for **both** emitters, and that is the load-bearing part. A renderer that honours
+`value` on one path and ignores it on another will disagree with itself: the server marks the correct
+`<option selected>`, the client then assigns an empty `value` and clears it, and the control ends up
+showing no selection **only when scripting is enabled**. That is not a hypothetical — it shipped, as
+`B098`, because this section previously specified neither behaviour and two emitters each chose one.
+
+Authoring consequence: do not bind a select's selection twice. Binding `options` to a platform payload
+that already carries the active flag **and** binding `value` to the visitor's explicit choice creates
+two sources of truth which disagree whenever the visitor has not chosen yet — the platform's default is
+active, the explicit choice is empty. The options payload is the single source; a validator SHOULD warn
+on a `select` that binds `attributes.value`.
+
+**Web mapping:** `<select>` with `<option>` children; the selected option carries `selected`.
 **Accepts children:** No (options are in attributes).
 
 #### `textarea`
