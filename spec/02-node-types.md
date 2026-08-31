@@ -422,17 +422,58 @@ Tabular data.
 
 #### `form`
 
-A form container.
+A form container. A form submits in one of **two mutually exclusive** ways.
+
+**1. Dispatched submission** — `attributes.action` names a platform verb or an action handle, and
+the renderer wires a handler. This is the interactive path: the renderer owns the interaction and
+MUST suppress the element's native default, so the form does **not** navigate.
 
 ```json
 {
   "type": "form",
-  "attributes": { "action": "submit-contact" },
+  "attributes": { "action": "auth.signIn" },
   "children": [...]
 }
 ```
 
-**Web mapping:** `<form>`
+**2. Native submission** — `attributes.submitTo` names a **URL**, and the form submits the way an
+HTML form does: the browser serializes the named fields into the query string and navigates. No
+handler is wired, so this works **with scripting unavailable**.
+
+```json
+{
+  "type": "form",
+  "attributes": { "method": "get", "submitTo": "/search" },
+  "children": [
+    { "type": "input", "attributes": { "inputType": "search", "name": "q" } }
+  ]
+}
+```
+
+| Property | Values | Notes |
+|---|---|---|
+| `attributes.action` | verb or handle name | Dispatched submission. MUST NOT appear with `submitTo`. |
+| `attributes.submitTo` | root-relative URL (`/…`) | Native submission target. Requires `method: "get"`. |
+| `attributes.method` | `get` | Required when `submitTo` is present. |
+
+**Constraints on `submitTo`.** Each names its enforcement point, because they differ in what
+context is needed to check them:
+
+| # | Constraint | Enforced by |
+|---|---|---|
+| 1 | **`method` MUST be `get`.** `POST` submission is not specified: it needs request-forgery protection and a host write surface that the dispatched path already owns. | Renderer (MUST reject) + validator |
+| 2 | **`submitTo` and `action` MUST NOT both appear on the same node.** They request contradictory behavior — a wired action suppresses the native default `submitTo` depends on. | Renderer (MUST reject) + validator |
+| 3 | **`submitTo` MUST be same-origin and root-relative** — begins with `/`, and MUST NOT begin with `//` or carry a scheme. | Renderer (MUST reject a **literal** value; a `$bind` is unknowable at compile time) + validator |
+| 4 | **A form with `submitTo` MUST NOT contain a password field**, at any depth. Native GET submission puts every named field in the URL, and therefore in browser history, server logs, and the `Referer` header of later requests. Credentials MUST use the dispatched path. | **Validator** — requires subtree traversal, which is a whole-document concern rather than a per-node one |
+
+Constraints 1–3 are local to the node, so a renderer can and MUST fail on them rather than emit
+markup it knows to be wrong. Constraint 4 is a policy rule over a subtree; a renderer MAY check it,
+but the validator is its enforcement point so that violations surface before publish rather than at
+render.
+
+Only fields with a `name` are submitted; a field without one is inert on the native path.
+
+**Web mapping:** `<form action="…" method="get">` (`submitTo` → `action`; see §3.7.1).
 **Accepts children:** Yes.
 
 #### `input`
@@ -454,7 +495,12 @@ A text input field.
 |---|---|---|
 | `attributes.inputType` | `text`, `email`, `password`, `number`, `tel`, `url`, `search`, `date` | `text` |
 
-**Web mapping:** `<input type="...">`
+`inputType` is the JTOX-canonical name and a renderer MUST map it to the platform's own type
+attribute (§3.7.1) — it is a **normative mapping**, not an informational note. On the web a
+renderer that emits `inputType` verbatim is non-conformant: the field silently degrades to an
+untyped text box.
+
+**Web mapping:** `<input type="…">` (`inputType` → `type`; see §3.7.1).
 **Accepts children:** No.
 
 #### `select`
@@ -493,6 +539,55 @@ A multi-line text input.
 
 **Web mapping:** `<textarea>`
 **Accepts children:** No.
+
+#### 3.7.1 Attribute name mapping
+
+Most attributes reach the platform **verbatim** — the key an author writes is the key that is
+emitted. A small, fixed set is **renamed per node type**, because the JTOX name and the platform
+name differ:
+
+| Node type | JTOX attribute | Web attribute | Why they differ |
+|---|---|---|---|
+| `form` | `submitTo` | `action` | JTOX already uses `action` for the platform-verb key (§11), so the submission target needs its own name. |
+| `input` | `inputType` | `type` | `type` is overloaded across platforms; `inputType` names the field's input mode unambiguously. |
+
+Rules for the mapping:
+
+- It is **per node type**. `inputType` on a node that is not an `input` is not mapped and carries no
+  meaning.
+- A renderer MUST apply it to both literal and `$bind` values — a bound `submitTo` is legal.
+- It MUST NOT be extended silently. Every rename lives in this table; an attribute absent from it
+  passes through unchanged.
+
+**Choosing between `inputType` and a raw platform attribute.** `inputType` is canonical and SHOULD
+be preferred, but its value set is deliberately a common subset (§3.7) and does not cover every
+field kind a real form needs — `hidden` is the obvious omission, and `checkbox`, `radio`, `file` and
+`submit` are others. For a field kind outside that set, an author MAY write the platform attribute
+directly (`type` on the web), which reaches the platform through ordinary passthrough. The rule:
+
+> Use `inputType` when the value is in its declared set; otherwise use the platform attribute.
+
+This is a pragmatic accommodation, not a design goal. A future revision SHOULD either widen
+`inputType`'s value set to cover the full field vocabulary or drop it in favour of the platform
+attribute — carrying two names for one concept, where one is strictly less capable, is a wart.
+
+> **Why verbatim passthrough is the default, and why that is a hazard.** Because unrecognized
+> attributes pass through untouched, a renderer that fails to implement a mapping produces markup
+> that looks plausible and is quietly wrong — the attribute is emitted under its JTOX name and the
+> platform ignores it. A conformance suite SHOULD assert each row of this table directly.
+
+#### Progressive enhancement
+
+Native submission exists so that navigation-shaped interactions keep working when scripting does
+not. A control whose job is to *go somewhere* — a search box, a filter form, a pager — SHOULD be
+expressible without a handler:
+
+- prefer `submitTo` over a dispatched action for submissions that navigate;
+- render such a form so it is complete in the initial response, with field values resolved
+  server-side, so a reload or a shared URL reproduces the same state;
+- layer handler-driven refinement **on top** where scripting is available, rather than making it a
+  precondition for the control working at all.
+
 
 ### 3.8 Richtext Element
 
